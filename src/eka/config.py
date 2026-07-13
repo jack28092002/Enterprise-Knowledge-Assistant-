@@ -103,8 +103,11 @@ class Settings(BaseSettings):
     # AWS credentials come from environment variables or IAM role — never stored here
     # AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY are read by boto3 automatically
 
+    # ── Ingestion ──────────────────────────────────────────────────────────────
+    data_raw_dir: str = "./data/raw"  # directory scanned by POST /ingest
+
     # ── Chunking ───────────────────────────────────────────────────────────────
-    chunk_size: int = 512  # tokens per chunk — justified in ADR
+    chunk_size: int = 512  # characters per chunk — justified in ADR-003
     chunk_overlap: int = 50  # overlap between consecutive chunks
 
 
