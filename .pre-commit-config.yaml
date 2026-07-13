@@ -1,0 +1,27 @@
+repos:
+  # ── Ruff: lint and auto-fix ────────────────────────────────────────────────
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+        args: [--fix]          # auto-fix safe issues (import sort, etc.)
+      - id: ruff-format        # ruff's own formatter (alternative to black)
+
+  # ── Black: opinionated code formatter ──────────────────────────────────────
+  - repo: https://github.com/psf/black
+    rev: 24.10.0
+    hooks:
+      - id: black
+
+  # ── General file hygiene ───────────────────────────────────────────────────
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace   # strip trailing spaces
+      - id: end-of-file-fixer     # ensure files end with a newline
+      - id: check-yaml            # validate YAML syntax
+      - id: check-toml            # validate TOML syntax
+      - id: check-merge-conflict  # catch leftover merge conflict markers
+      - id: check-added-large-files
+        args: [--maxkb=1000]     # block files > 1MB (e.g. accidental model weights)
+      - id: debug-statements      # catch leftover breakpoint() / pdb.set_trace()
