@@ -153,6 +153,61 @@ class VectorStore:
         table = self._db.open_table(self._collection_name)
         return int(table.count_rows())
 
+    def search(self, query_vector: list[float], top_k: int = 4) -> list[dict[str, Any]]:
+        """
+        Find the top-K chunks most similar to query_vector.
+
+        Uses LanceDB's built-in cosine similarity search.
+        Returns raw result dicts containing text, source, page,
+        chunk_index, and _distance (lower = more similar).
+
+        Args:
+            query_vector: Embedded query as a float list (must match
+                          the dimension used during ingestion).
+            top_k:        Maximum number of results to return.
+
+        Returns:
+            List of dicts, each with keys:
+                text, source, page, chunk_index, _distance
+            Returns [] if the collection doesn't exist or is empty.
+        """
+        if self._collection_name not in self._db.table_names():
+            logger.debug(
+                "VectorStore.search: collection '%s' not found — returning []",
+                self._collection_name,
+            )
+            return []
+
+        table = self._db.open_table(self._collection_name)
+
+        arrow_result = table.search(query_vector).limit(top_k).to_arrow()
+
+        if arrow_result.num_rows == 0:
+            return []
+
+        raw: dict[str, list[Any]] = arrow_result.to_pydict()
+
+        results: list[dict[str, Any]] = []
+        n = len(raw.get("text", []))
+        for i in range(n):
+            results.append(
+                {
+                    "text": raw["text"][i],
+                    "source": raw["source"][i],
+                    "page": raw["page"][i],
+                    "chunk_index": raw["chunk_index"][i],
+                    "_distance": raw.get("_distance", [1.0] * n)[i],
+                }
+            )
+
+        logger.debug(
+            "VectorStore.search: top_k=%d → %d results from '%s'",
+            top_k,
+            len(results),
+            self._collection_name,
+        )
+        return results
+
     def get_ids(self) -> list[str]:
         """Return all stored chunk ids. Used in tests to verify id format."""
         if self._collection_name not in self._db.table_names():

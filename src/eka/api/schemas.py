@@ -1,8 +1,8 @@
 """
 Pydantic request/response models for the FastAPI API.
 
-Keeping schemas in their own file means the route handlers stay lean
-and the models are independently testable (no FastAPI import needed).
+Keeping schemas in their own file means route handlers stay lean
+and models are independently testable (no FastAPI import needed).
 """
 
 from pydantic import BaseModel, Field
@@ -18,7 +18,7 @@ class HealthResponse(BaseModel):
     environment: str = Field(description="Active application environment.")
 
 
-# ── Query (stub — fully implemented in M4) ─────────────────────────────────────
+# ── Query ──────────────────────────────────────────────────────────────────────
 
 
 class QueryRequest(BaseModel):
@@ -32,22 +32,38 @@ class QueryRequest(BaseModel):
 
 
 class SourceReference(BaseModel):
-    """A single source document reference cited in an answer."""
+    """
+    A single source chunk cited in the answer.
 
-    filename: str = Field(description="Source document filename.")
-    chunk_index: int = Field(description="Index of the chunk within the document.")
-    relevance_score: float = Field(description="Cosine similarity score (0–1).")
+    Carries the chunk text so the consumer can display the evidence,
+    plus metadata for traceability back to the original document.
+    """
+
+    filename: str = Field(description="Source document filename (e.g. 'policy.pdf').")
+    page: int = Field(description="0-indexed page number within the source document.")
+    chunk_index: int = Field(description="Position of this chunk within the page.")
+    relevance_score: float = Field(
+        description="Similarity score in [0, 1]. Higher = more relevant."
+    )
+    content: str = Field(description="The chunk text used to generate the answer.")
 
 
 class QueryResponse(BaseModel):
-    """Response model for POST /query."""
+    """
+    Response model for POST /query.
 
-    answer: str = Field(description="LLM-generated answer grounded in retrieved context.")
-    sources: list[SourceReference] = Field(description="Source chunks used to generate the answer.")
+    In M3: answer is a placeholder; sources contains the retrieved chunks.
+    In M4: answer is replaced with a real LLM-generated answer.
+    """
+
     question: str = Field(description="Original question echoed back.")
+    answer: str = Field(description="LLM-generated answer (stub in M3, real in M4).")
+    sources: list[SourceReference] = Field(
+        description="Retrieved chunks used to generate the answer, sorted by relevance."
+    )
 
 
-# ── Ingest (stub — fully implemented in M1/M2) ─────────────────────────────────
+# ── Ingest ─────────────────────────────────────────────────────────────────────
 
 
 class IngestResponse(BaseModel):
