@@ -95,6 +95,7 @@ class Settings(BaseSettings):
     llm_provider: LLMProvider = LLMProvider.ollama
     llm_model: str = "llama3.2:3b"
     ollama_base_url: str = "http://localhost:11434"
+    llm_timeout: int = 120  # seconds — Ollama on CPU can be slow; raise if needed
 
     # ── AWS Bedrock (only needed when provider=bedrock) ────────────────────────
     aws_region: str = "us-east-1"

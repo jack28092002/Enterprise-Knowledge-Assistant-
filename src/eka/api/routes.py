@@ -5,8 +5,8 @@ Routes are registered on a router and mounted in main.py.
 Keeping routes in their own file makes testing easier — import the
 router without starting the full app.
 
-Factory functions (build_pipeline, build_retriever) are defined here
-so tests can patch them at the module level without touching the
+Factory functions (build_pipeline, build_retriever, build_generator) are
+defined at module level so tests can patch them without touching the
 implementation classes.
 """
 
@@ -24,6 +24,8 @@ from eka.api.schemas import (
 )
 from eka.config import settings
 from eka.embedding.huggingface import HuggingFaceEmbedder
+from eka.generation.generator import AnswerGenerator
+from eka.generation.ollama import LLMError, OllamaProvider
 from eka.ingestion.pipeline import build_pipeline
 from eka.retrieval.retriever import Retriever
 from eka.retrieval.vector_store import VectorStore
@@ -39,13 +41,8 @@ def build_retriever() -> Retriever:
     """
     Build a ready-to-use Retriever from the current settings.
 
-    Extracted as a top-level function so tests can patch it cleanly:
+    Module-level so tests can patch with:
         with patch("eka.api.routes.build_retriever") as mock: ...
-
-    Interview talking point:
-        "I put the factory at module level, not inside the route handler,
-        so integration tests can replace the whole retriever with a fake
-        in one line — no dependency injection framework needed."
     """
     embedder = HuggingFaceEmbedder(model_name=settings.embedding_model)
     store = VectorStore(
@@ -53,6 +50,26 @@ def build_retriever() -> Retriever:
         collection_name=settings.vector_db_collection,
     )
     return Retriever(embedder=embedder, vector_store=store)
+
+
+def build_generator() -> AnswerGenerator:
+    """
+    Build a ready-to-use AnswerGenerator from the current settings.
+
+    Module-level so tests can patch with:
+        with patch("eka.api.routes.build_generator") as mock: ...
+
+    Interview talking point:
+        "Both factories are at module level — not inside the route handler.
+        This means any test can swap the real implementation for a fake in
+        one line, with no dependency injection framework needed."
+    """
+    llm = OllamaProvider(
+        model=settings.llm_model,
+        base_url=settings.ollama_base_url,
+        timeout=settings.llm_timeout,
+    )
+    return AnswerGenerator(llm=llm)
 
 
 # ── Health ─────────────────────────────────────────────────────────────────────
@@ -92,9 +109,6 @@ def ingest_documents() -> IngestResponse:
     """
     Run the full ingestion pipeline (load → chunk → embed → store).
 
-    Returns:
-        IngestResponse with documents_processed and chunks_created counts.
-
     Raises:
         HTTP 422 if DATA_RAW_DIR does not exist.
         HTTP 500 if the pipeline raises an unexpected exception.
@@ -126,7 +140,6 @@ def ingest_documents() -> IngestResponse:
 
     sources = {str(c.metadata.get("source", "")) for c in chunks}
     documents_processed = len(sources)
-
     logger.info("Ingest complete: %d documents, %d chunks", documents_processed, len(chunks))
 
     return IngestResponse(
@@ -147,41 +160,35 @@ def ingest_documents() -> IngestResponse:
     response_model=QueryResponse,
     summary="Ask a question",
     description=(
-        "Embeds the question, retrieves the top-K most relevant chunks from "
-        "the vector store, and returns them with source citations. "
-        "In M3 the answer field is a placeholder — LLM generation is added in M4."
+        "Embeds the question, retrieves the top-K most relevant chunks, "
+        "generates a grounded answer via Ollama (or Bedrock in M6), "
+        "and returns the answer with source citations."
     ),
     tags=["pipeline"],
 )
 def query_documents(request: QueryRequest) -> QueryResponse:
     """
-    Retrieve the most relevant chunks for a natural-language question.
+    Full RAG pipeline: retrieve → generate → cite.
 
-    Steps (M3):
-        1. Embed the question with the configured embedding model.
-        2. Search LanceDB for the top RETRIEVAL_TOP_K most similar chunks.
-        3. Return the chunks as SourceReference objects with the question echoed.
-
-    The answer field is a stub in M3 — it will be replaced with a real
-    LLM-generated answer in M4 once the generation layer is added.
-
-    Args:
-        request: QueryRequest containing the user's question.
-
-    Returns:
-        QueryResponse with question, stub answer, and retrieved sources.
+    Steps:
+        1. Embed the question and retrieve top-K chunks from LanceDB (M3).
+        2. If no chunks found, return a helpful 'no results' message.
+        3. Build a grounded prompt with numbered citation blocks (M4).
+        4. Call the LLM (Ollama) and receive the generated answer (M4).
+        5. Return the answer with SourceReference objects for each chunk.
 
     Raises:
-        HTTP 422 if question is empty or exceeds 2000 characters
-              (enforced by Pydantic on the QueryRequest model).
-        HTTP 500 if retrieval raises an unexpected exception.
+        HTTP 422 if question is empty or > 2000 chars (Pydantic validation).
+        HTTP 500 if retrieval or generation raises an unexpected exception.
 
     Interview talking point:
-        "I return an empty sources list with a clear message when the vector
-        store has no matching chunks, rather than a 503. This lets the client
-        always inspect the response body and display a human-readable hint —
-        much friendlier for the demo user persona."
+        "The route handler has no RAG logic — it just calls the retriever
+        and the generator and assembles the response. If the answer quality
+        is bad, I look at the prompt template. If retrieval is off, I tune
+        the embedding model or chunk size. Each layer is independently
+        debuggable."
     """
+    # ── Step 1: Retrieve ───────────────────────────────────────────────────────
     try:
         retriever = build_retriever()
         retrieved = retriever.search(
@@ -192,8 +199,9 @@ def query_documents(request: QueryRequest) -> QueryResponse:
         logger.exception("Retrieval failed: %s", exc)
         raise HTTPException(status_code=500, detail=f"Retrieval failed: {exc}") from exc
 
+    # ── Step 2: No results ─────────────────────────────────────────────────────
     if not retrieved:
-        logger.info("Query: %r → no matching chunks found in vector store", request.question)
+        logger.info("Query: %r → no matching chunks in vector store", request.question)
         return QueryResponse(
             question=request.question,
             answer=(
@@ -204,6 +212,24 @@ def query_documents(request: QueryRequest) -> QueryResponse:
             sources=[],
         )
 
+    # ── Step 3+4: Generate ─────────────────────────────────────────────────────
+    try:
+        generator = build_generator()
+        result = generator.generate(
+            question=request.question,
+            chunks=retrieved,
+        )
+    except LLMError as exc:
+        logger.error("LLM generation failed: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail=(f"LLM generation failed: {exc}. " "Is Ollama running? Try: ollama serve"),
+        ) from exc
+    except Exception as exc:
+        logger.exception("Unexpected generation error: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Generation failed: {exc}") from exc
+
+    # ── Step 5: Assemble response ──────────────────────────────────────────────
     sources = [
         SourceReference(
             filename=chunk.source,
@@ -212,20 +238,18 @@ def query_documents(request: QueryRequest) -> QueryResponse:
             relevance_score=chunk.score,
             content=chunk.content,
         )
-        for chunk in retrieved
+        for chunk in result.sources
     ]
 
     logger.info(
-        "Query: %r → %d sources (top=%.3f)",
+        "Query complete: %r → %d sources, answer=%d chars",
         request.question,
         len(sources),
-        sources[0].relevance_score if sources else 0.0,
+        len(result.answer),
     )
 
     return QueryResponse(
         question=request.question,
-        answer=(
-            f"Retrieved {len(sources)} relevant chunk(s). " "LLM answer generation is coming in M4."
-        ),
+        answer=result.answer,
         sources=sources,
     )
