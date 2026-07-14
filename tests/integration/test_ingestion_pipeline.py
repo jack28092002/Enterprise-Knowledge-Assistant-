@@ -15,6 +15,7 @@ Interview talking point:
 """
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pypdf
 import pytest
@@ -58,7 +59,7 @@ def test_pipeline_processes_markdown(tmp_path: Path) -> None:
         "policy.md",
         "# Return Policy\n\n" + ("Customers may return any item within 30 days. " * 20),
     )
-    pipeline = build_pipeline(chunk_size=200, chunk_overlap=20)
+    pipeline = build_pipeline(chunk_size=200, chunk_overlap=20, persist=False)
     chunks = pipeline.run(tmp_path)
 
     assert len(chunks) > 0, "Expected at least one chunk from the markdown file"
@@ -68,7 +69,7 @@ def test_pipeline_processes_markdown(tmp_path: Path) -> None:
 def test_pipeline_processes_pdf(tmp_path: Path) -> None:
     """Pipeline must return at least one doc entry per PDF page (even blank)."""
     write_blank_pdf(tmp_path, "manual.pdf", pages=2)
-    pipeline = build_pipeline(chunk_size=200, chunk_overlap=20)
+    pipeline = build_pipeline(chunk_size=200, chunk_overlap=20, persist=False)
     chunks = pipeline.run(tmp_path)
     # Blank pages produce empty content → chunker returns empty list per page.
     # Result may be 0 chunks but must not raise.
@@ -84,7 +85,7 @@ def test_pipeline_processes_mixed_directory(tmp_path: Path) -> None:
     )
     write_blank_pdf(tmp_path, "guide.pdf", pages=1)
 
-    pipeline = build_pipeline(chunk_size=200, chunk_overlap=20)
+    pipeline = build_pipeline(chunk_size=200, chunk_overlap=20, persist=False)
     chunks = pipeline.run(tmp_path)
 
     assert isinstance(chunks, list)
@@ -100,7 +101,7 @@ def test_pipeline_chunks_have_required_metadata(tmp_path: Path) -> None:
         "doc.md",
         "# Section\n\n" + ("Content about the topic. " * 20),
     )
-    pipeline = build_pipeline(chunk_size=100, chunk_overlap=10)
+    pipeline = build_pipeline(chunk_size=100, chunk_overlap=10, persist=False)
     chunks = pipeline.run(tmp_path)
 
     assert len(chunks) > 0
@@ -118,7 +119,7 @@ def test_pipeline_chunk_sizes_within_limit(tmp_path: Path) -> None:
         "word " * 500,  # 2500 chars
     )
     chunk_size = 200
-    pipeline = build_pipeline(chunk_size=chunk_size, chunk_overlap=20)
+    pipeline = build_pipeline(chunk_size=chunk_size, chunk_overlap=20, persist=False)
     chunks = pipeline.run(tmp_path)
 
     assert len(chunks) > 1, "Expected multiple chunks for a long document"
@@ -130,7 +131,7 @@ def test_pipeline_chunk_sizes_within_limit(tmp_path: Path) -> None:
 
 def test_pipeline_empty_directory_returns_empty_list(tmp_path: Path) -> None:
     """An empty directory must return an empty list without raising."""
-    pipeline = build_pipeline()
+    pipeline = build_pipeline(persist=False)
     chunks = pipeline.run(tmp_path)
     assert chunks == []
 
@@ -140,7 +141,7 @@ def test_pipeline_skips_unsupported_files(tmp_path: Path) -> None:
     (tmp_path / "notes.txt").write_text("some notes", encoding="utf-8")
     write_markdown(tmp_path, "real.md", "Real content. " * 20)
 
-    pipeline = build_pipeline(chunk_size=100, chunk_overlap=10)
+    pipeline = build_pipeline(chunk_size=100, chunk_overlap=10, persist=False)
     chunks = pipeline.run(tmp_path)
 
     # Only the .md file should produce chunks
@@ -157,7 +158,10 @@ def test_ingest_endpoint_returns_200(tmp_path: Path, monkeypatch: pytest.MonkeyP
     write_markdown(tmp_path, "doc.md", "Content. " * 30)
     monkeypatch.setattr("eka.api.routes.settings.data_raw_dir", str(tmp_path))
 
-    response = client.post("/ingest")
+    with patch("eka.api.routes.build_pipeline") as mock_bp:
+        mock_bp.return_value = build_pipeline(chunk_size=200, chunk_overlap=20, persist=False)
+        response = client.post("/ingest")
+
     assert response.status_code == 200
 
 
@@ -166,9 +170,11 @@ def test_ingest_endpoint_returns_counts(tmp_path: Path, monkeypatch: pytest.Monk
     write_markdown(tmp_path, "doc.md", "Content about policy. " * 30)
     monkeypatch.setattr("eka.api.routes.settings.data_raw_dir", str(tmp_path))
 
-    response = client.post("/ingest")
-    data = response.json()
+    with patch("eka.api.routes.build_pipeline") as mock_bp:
+        mock_bp.return_value = build_pipeline(chunk_size=200, chunk_overlap=20, persist=False)
+        response = client.post("/ingest")
 
+    data = response.json()
     assert "documents_processed" in data
     assert "chunks_created" in data
     assert data["documents_processed"] >= 1

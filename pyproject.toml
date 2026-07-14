@@ -25,6 +25,8 @@ dependencies = [
     "pre-commit==4.0.1",
     "pypdf==5.1.0",
     "langchain-text-splitters==0.3.8",
+    "lancedb==0.20.0",
+    "sentence-transformers==3.3.1",
 ]
 
 [project.scripts]
@@ -55,7 +57,6 @@ ignore = []
 
 [tool.ruff.lint.per-file-ignores]
 # Test function signatures legitimately need multiple pytest fixture params inline.
-# Enforcing line-length on them produces noise without value.
 "tests/**" = ["E501"]
 
 [tool.ruff.lint.isort]
@@ -68,18 +69,40 @@ target-version = ["py311"]
 
 # ── Mypy (type checker) ────────────────────────────────────────────────────────
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 mypy_path = "src"
 strict = true
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true
+exclude = ["^\\.venv/", "^build/"]
+
+# Third-party ML/data packages: skip entirely to avoid stub-induced hangs and
+# mypy internal crashes (confirmed issue with lancedb/pylance stubs on mypy 1.14).
+# Our own code is fully type-checked; these packages are marked ignore_missing_imports
+# at the top-level config and silenced here as a belt-and-suspenders measure.
+[[tool.mypy.overrides]]
+module = [
+    "numpy", "numpy.*",
+    "torch", "torch.*",
+    "sentence_transformers", "sentence_transformers.*",
+    "lancedb", "lancedb.*",
+    "pylance", "pylance.*",
+    "pyarrow", "pyarrow.*",
+    "transformers", "transformers.*",
+    "langchain_text_splitters", "langchain_text_splitters.*",
+    "pypdf", "pypdf.*",
+]
+ignore_missing_imports = true
+ignore_errors = true
 
 # ── Pytest ─────────────────────────────────────────────────────────────────────
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--cov=eka --cov-report=term-missing --cov-fail-under=0"
-# Coverage threshold is 0 for M0 (no logic yet); raised to 70 in M2+
+markers = [
+    "slow: marks tests that load the real HuggingFace model (deselect with -m 'not slow')",
+]
 
 [tool.coverage.run]
 source = ["src/eka"]
