@@ -1,7 +1,58 @@
 [
   {
-    "question": "placeholder question 1",
-    "expected_answer": "placeholder answer 1",
-    "source_document": "placeholder_doc.pdf"
+    "id": "qa-01",
+    "question": "What is the return window for standard customers?",
+    "expected_answer": "30 days",
+    "expected_source": "sample.md",
+    "notes": "Section 1 — standard return window is explicitly 30 days"
+  },
+  {
+    "id": "qa-02",
+    "question": "How long does it take to process a refund?",
+    "expected_answer": "5 business days",
+    "expected_source": "sample.md",
+    "notes": "Section 1 — refunds processed within 5 business days of receiving the item"
+  },
+  {
+    "id": "qa-03",
+    "question": "What is the return policy for enterprise license holders?",
+    "expected_answer": "60 days",
+    "expected_source": "sample.md",
+    "notes": "Section 1 — enterprise customers have an extended 60-day return window"
+  },
+  {
+    "id": "qa-04",
+    "question": "How many concurrent users does an enterprise license support by default?",
+    "expected_answer": "500 concurrent users",
+    "expected_source": "sample.md",
+    "notes": "Section 2 — each license supports up to 500 concurrent users by default"
+  },
+  {
+    "id": "qa-05",
+    "question": "How long does a password reset link remain valid?",
+    "expected_answer": "24 hours",
+    "expected_source": "sample.md",
+    "notes": "Section 4 — reset links expire after 24 hours"
+  },
+  {
+    "id": "qa-06",
+    "question": "What are the support hours for standard customers?",
+    "expected_answer": "Monday to Friday, 9am to 6pm GMT",
+    "expected_source": "sample.md",
+    "notes": "Section 3 — standard support is Mon–Fri 9am–6pm GMT"
+  },
+  {
+    "id": "qa-07",
+    "question": "How long is customer data retained after account closure?",
+    "expected_answer": "7 years",
+    "expected_source": "sample.md",
+    "notes": "Section 5 — data retained for 7 years from account closure date"
+  },
+  {
+    "id": "qa-08",
+    "question": "How long does it take to process a data deletion request?",
+    "expected_answer": "30 days",
+    "expected_source": "sample.md",
+    "notes": "Section 5 — deletion requests processed within 30 days and are irreversible"
   }
 ]
