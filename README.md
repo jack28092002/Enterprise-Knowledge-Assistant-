@@ -1,45 +1,56 @@
 # Enterprise Knowledge Assistant
 
-A RAG (Retrieval-Augmented Generation) pipeline that lets users ask natural-language
-questions over private documents — PDFs, markdown files — and get grounded, cited answers
-instead of relying on the LLM's raw memory.
+A production-style RAG (Retrieval-Augmented Generation) pipeline that lets
+users ask natural-language questions over private documents and receive
+**grounded, cited answers** — backed by the exact source chunk, not the
+LLM's training memory.
 
-> **Status:** M0 Foundation complete. Ingestion, retrieval, and generation coming in M1–M4.
-
----
-
-## The Problem It Solves
-
-Internal documents — policy manuals, product guides, HR handbooks — sit in PDFs that no
-one reads fully. Employees waste time searching or ask colleagues for answers that are
-already written down. Standard LLMs can't help because they don't know your private
-documents, and they hallucinate when forced to guess.
-
-**This pipeline ingests your documents, indexes them locally, and returns answers with
-the exact source chunk cited** — so every answer is traceable and verifiable.
+> **Status:** All core milestones complete (M0–M5). M6 Bedrock plug-in is
+> the next optional extension.
 
 ---
 
-## Architecture Overview
+## What It Does
 
 ```
-User question (HTTP)
+POST /ingest  →  load PDFs + Markdown  →  chunk  →  embed  →  store in LanceDB
+POST /query   →  embed question  →  retrieve top-K chunks  →  generate grounded answer
+```
+
+Every answer includes numbered citations `[1] policy.pdf p.2` so the user
+can trace each claim back to the exact page.
+
+---
+
+## Architecture
+
+```
+User question (POST /query)
         │
         ▼
-┌───────────────┐     ┌─────────────────┐     ┌──────────────────┐
-│  FastAPI API  │────▶│ Retrieval Engine │────▶│ Answer Generator │
-│  POST /query  │     │  ChromaDB search │     │  Ollama / Bedrock│
-└───────────────┘     └─────────────────┘     └──────────────────┘
-                               ▲
-                               │ embeddings
-                       ┌───────────────┐
-                       │   Ingestion   │
-                       │  Pipeline     │
-                       │  PDF/Markdown │
-                       │  → chunk      │
-                       │  → embed      │
-                       │  → store      │
-                       └───────────────┘
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────────┐
+│  FastAPI  /query │───▶│    Retriever     │───▶│  Answer Generator   │
+│  /ingest /health │    │  LanceDB search  │    │  Ollama llama3.2:3b │
+└─────────────────┘    └──────────────────┘    └─────────────────────┘
+                                ▲                          ▲
+                        embeddings                     prompt
+                                │                          │
+                       ┌────────────────┐       ┌──────────────────┐
+                       │  HuggingFace   │       │  build_prompt()  │
+                       │  MiniLM-L6-v2  │       │  [1][2][3] blocks│
+                       │  384-dim, CPU  │       └──────────────────┘
+                       └────────────────┘
+                                ▲
+                       ┌────────────────┐
+                       │   Ingestion    │
+                       │  load → chunk  │
+                       │  embed → store │
+                       └────────────────┘
+                                ▲
+                       ┌────────────────┐
+                       │  data/raw/     │
+                       │  *.pdf  *.md   │
+                       └────────────────┘
 ```
 
 Full C4 diagrams (Level 1 + Level 2) are in [ARCHITECTURE.md](./ARCHITECTURE.md).
@@ -51,13 +62,13 @@ Full C4 diagrams (Level 1 + Level 2) are in [ARCHITECTURE.md](./ARCHITECTURE.md)
 | Layer | Choice | Why |
 |---|---|---|
 | Language | Python 3.11+ | Industry standard for AI/ML |
-| Package manager | uv | Fastest Python package manager; deterministic lockfile |
-| API | FastAPI | Async, auto-docs, leverages web-dev background |
-| Vector DB | ChromaDB | Local, persistent, simple Python API |
-| Embeddings (default) | HuggingFace all-MiniLM-L6-v2 | Free, local, no API key |
-| LLM (default) | Ollama llama3.2:3b | Free, local, no API key |
-| Embeddings/LLM (alt) | AWS Bedrock | Titan Embeddings + Claude — pluggable swap |
-| Testing | pytest + pytest-cov | Industry standard |
+| Package manager | `uv` | 10–100x faster than pip, deterministic lockfile |
+| API | FastAPI | Auto-docs, Pydantic validation, plays to web-dev background |
+| Vector DB | LanceDB | Only local vector DB with Python 3.14 Windows pre-built wheels |
+| Embeddings | HuggingFace `all-MiniLM-L6-v2` | 384-dim, free, CPU, ~90MB |
+| LLM | Ollama `llama3.2:3b` | Free, local, no API key needed |
+| LLM alt | AWS Bedrock (M6, pluggable) | Same interface, cloud provider |
+| Testing | pytest + pytest-cov | 147 tests, 90%+ coverage |
 | Code quality | ruff + black + mypy | Zero-compromise quality from day one |
 
 ---
@@ -66,88 +77,148 @@ Full C4 diagrams (Level 1 + Level 2) are in [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ### Prerequisites
 
-Make sure these are installed before you begin:
-
-| Tool | Version | Check |
+| Tool | Version | Install |
 |---|---|---|
-| Python | 3.11+ | `python --version` |
-| uv | latest | `uv --version` |
-| Ollama | latest | `ollama --version` |
-| Git | any | `git --version` |
+| Python | 3.11+ | [python.org](https://www.python.org/downloads/) |
+| uv | latest | `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"` |
+| Ollama | latest | [ollama.com/download](https://ollama.com/download) |
+| Git | any | [git-scm.com](https://git-scm.com/) |
 
-Ollama model (download once, ~2GB):
+Pull the LLM model (one-time, ~2GB):
 ```bash
 ollama pull llama3.2:3b
 ```
 
-### 1 — Clone the repository
+### 1 — Clone and install
 
 ```bash
 git clone <repo-url>
-cd "enterprise-knowledge-assistant"
-```
-
-### 2 — Install dependencies
-
-```bash
+cd enterprise-knowledge-assistant
 uv sync
 ```
 
-This creates a `.venv` folder and installs all pinned dependencies in one command.
-No manual `pip install`, no virtualenv activation needed.
-
-### 3 — Configure environment
+### 2 — Configure environment
 
 ```bash
 cp .env.example .env
 ```
 
-The defaults in `.env.example` work out of the box with Ollama running locally.
-Only edit `.env` if you want to change the model, chunk size, or switch to AWS Bedrock.
+The defaults work out of the box with Ollama running locally.
+Edit `.env` only to change the model, chunk size, or switch to Bedrock.
 
-> **Never commit `.env`** — it is gitignored. Real secrets go there, never in code.
+> Never commit `.env` — it is gitignored. Secrets stay there, never in code.
 
-### 4 — Start the API server
+### 3 — Add your documents
+
+Drop PDF or Markdown files into `data/raw/`:
+
+```
+data/raw/
+├── employee-handbook.pdf
+├── product-manual.pdf
+└── faq.md
+```
+
+A sample policy document is already included at `data/raw/sample.md`
+for immediate testing.
+
+### 4 — Start the server
 
 ```bash
 uv run uvicorn eka.api.main:app --reload
 ```
 
-The server starts at **http://localhost:8000**
+Server starts at **http://localhost:8000**
 
-- Swagger UI (interactive docs): http://localhost:8000/docs
-- ReDoc: http://localhost:8000/redoc
-- Health check: http://localhost:8000/health
+| URL | What you get |
+|---|---|
+| http://localhost:8000/docs | Interactive Swagger UI — try the API in the browser |
+| http://localhost:8000/health | Health check |
+| http://localhost:8000/redoc | ReDoc API reference |
 
-### 5 — Verify it works
+### 5 — Ingest your documents
 
 ```bash
-# In a separate terminal:
-curl http://localhost:8000/health
+curl -X POST http://localhost:8000/ingest
 ```
 
 Expected response:
 ```json
-{"status": "ok", "version": "0.1.0", "environment": "development"}
+{
+  "message": "Ingested 1 document(s) → 12 chunks embedded and stored in LanceDB.",
+  "documents_processed": 1,
+  "chunks_created": 12
+}
 ```
 
-### 6 — Run the test suite
+### 6 — Ask a question
 
 ```bash
+curl -X POST http://localhost:8000/query \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What is the return policy for enterprise licenses?"}'
+```
+
+Expected response shape:
+```json
+{
+  "question": "What is the return policy for enterprise licenses?",
+  "answer": "Enterprise license holders have an extended return window of 60 days [1]...",
+  "sources": [
+    {
+      "filename": "sample.md",
+      "page": 0,
+      "chunk_index": 2,
+      "relevance_score": 0.89,
+      "content": "Enterprise license holders have an extended return window..."
+    }
+  ]
+}
+```
+
+### 7 — Evaluate pipeline quality
+
+```bash
+# Retrieval-only eval (fast, ~1s, no LLM needed):
+uv run python -m eka.evaluation.run
+
+# Full eval including answer faithfulness (Ollama must be running):
+uv run python -m eka.evaluation.run --with-llm
+```
+
+Sample output:
+```
+  ══════════════════════════════════════════════════════════════════
+  RETRIEVAL EVALUATION
+  ══════════════════════════════════════════════════════════════════
+
+  ✓  What is the return window for standard customers?
+  ✓  How long does it take to process a refund?
+  ✓  What is the return policy for enterprise license holders?
+  ...
+
+  ─────────────────────────────────────────────────────────────────
+  Retrieval Hit Rate: 87.5%  (7/8 questions retrieved the expected source)
+  ─────────────────────────────────────────────────────────────────
+```
+
+### 8 — Run tests
+
+```bash
+# Fast tests (no real model calls):
+uv run pytest tests/ -m "not slow" -v
+
+# All tests including real Ollama + HuggingFace model:
 uv run pytest tests/ -v
 ```
 
-Expected: all tests pass, coverage report printed.
-
-### 7 — Run code quality checks
+### 9 — Code quality checks
 
 ```bash
 uv run ruff check src/     # linting
 uv run black --check src/  # formatting
-uv run mypy src/           # type checking
+uv run mypy src/eka/       # type checking
 ```
-
-All three should exit with no errors.
 
 ---
 
@@ -155,77 +226,110 @@ All three should exit with no errors.
 
 ```
 enterprise-knowledge-assistant/
-├── src/eka/                  # Main package
-│   ├── config.py             # All settings (env vars via pydantic-settings)
-│   ├── api/                  # FastAPI app, routes, schemas
-│   ├── ingestion/            # Document loaders + chunking (M1)
-│   ├── embedding/            # Pluggable embedding providers (M2)
-│   ├── retrieval/            # ChromaDB similarity search (M3)
-│   ├── generation/           # Prompt templates + LLM providers (M4)
-│   └── evaluation/           # RAG quality scoring (M5)
+├── src/eka/
+│   ├── config.py              # All settings via pydantic-settings (env-var driven)
+│   ├── api/
+│   │   ├── main.py            # FastAPI app, lifespan handler
+│   │   ├── routes.py          # /health, /ingest, /query + factory functions
+│   │   └── schemas.py         # Pydantic request/response models
+│   ├── ingestion/
+│   │   ├── models.py          # RawDocument, DocumentChunk dataclasses
+│   │   ├── loader.py          # PDF (pypdf) + Markdown loader
+│   │   ├── chunker.py         # RecursiveCharacterTextSplitter (512/50)
+│   │   └── pipeline.py        # Orchestrates load → chunk → embed → store
+│   ├── embedding/
+│   │   ├── base.py            # EmbeddingProvider ABC
+│   │   └── huggingface.py     # all-MiniLM-L6-v2 (384-dim, CPU, free)
+│   ├── retrieval/
+│   │   ├── models.py          # RetrievedChunk dataclass
+│   │   ├── vector_store.py    # LanceDB: upsert, search, count, reset
+│   │   └── retriever.py       # Embed → search → score → sort → top_k
+│   ├── generation/
+│   │   ├── base.py            # LLMProvider ABC
+│   │   ├── prompt.py          # build_prompt() pure function ([1][2] blocks)
+│   │   ├── ollama.py          # OllamaProvider (httpx, LLMError)
+│   │   └── generator.py       # AnswerGenerator + AnswerResult
+│   └── evaluation/
+│       ├── models.py          # QAPair, RetrievalReport, FaithfulnessReport
+│       ├── evaluator.py       # Retrieval hit rate + faithfulness scoring
+│       └── run.py             # CLI: python -m eka.evaluation.run
+│
 ├── tests/
-│   ├── unit/                 # Fast, no I/O, mock everything external
-│   └── integration/          # Real ChromaDB, real embedding model
+│   ├── unit/                  # Fast, no I/O, mocked dependencies
+│   └── integration/           # Real LanceDB, real files, patched LLM/embedder
+│
 ├── data/
-│   ├── raw/                  # Drop your PDFs / markdown files here
-│   └── processed/            # Intermediate cache (gitignored)
+│   ├── raw/                   # Drop your documents here
+│   │   └── sample.md          # Included sample policy document
+│   └── vectordb/              # LanceDB index (created at runtime, gitignored)
+│
 ├── evaluation/
-│   └── test_qa_pairs.json    # Ground-truth Q&A for eval runs
+│   └── test_qa_pairs.json     # 8 ground-truth Q&A pairs for eval
+│
 ├── docs/
-│   └── adr/                  # Architecture Decision Records
-├── .env.example              # Config template — copy to .env
-├── .pre-commit-config.yaml   # Git hooks: ruff + black on every commit
-└── pyproject.toml            # Dependencies + tool config (uv, ruff, black, mypy)
+│   ├── QUESTIONS_AND_ANSWERS.md  # Interview prep sheet
+│   └── adr/                      # Architecture Decision Records (001–004)
+│
+├── ARCHITECTURE.md            # C4 diagrams, component reference, data flow
+├── .env.example               # Config template — copy to .env
+├── .pre-commit-config.yaml    # ruff + black + file hygiene on every commit
+└── pyproject.toml             # uv + ruff + black + mypy + pytest config
 ```
-
----
-
-## Development Workflow
-
-```bash
-# Install pre-commit hooks (one-time, after cloning)
-uv run pre-commit install
-
-# Run all checks before committing
-uv run ruff check src/ && uv run black --check src/ && uv run mypy src/
-
-# Run tests with coverage
-uv run pytest tests/ -v
-
-# Start dev server with hot-reload
-uv run uvicorn eka.api.main:app --reload
-```
-
----
-
-## Milestones
-
-| # | Name | Status |
-|---|---|---|
-| M0 | Foundation — scaffold, config, FastAPI, tooling | ✅ Complete |
-| M1 | Ingestion & Chunking — PDF/markdown loader, text splitter | 🔜 Next |
-| M2 | Embedding & Indexing — HuggingFace embeddings, ChromaDB | 🔜 |
-| M3 | Retrieval — similarity search, top-K, source metadata | 🔜 |
-| M4 | Generation & Citations — prompt, Ollama, `/query` endpoint live | 🔜 |
-| M5 | Evaluation — faithfulness + relevance scoring | 🔜 |
-| M6 | AWS Bedrock plug-in — same interface, cloud provider | 🔜 |
-| M7 | Docs & Polish — ARCHITECTURE.md, ADRs, Q&A prep | 🔜 |
 
 ---
 
 ## Key Design Decisions
 
-**Why local-first (Ollama + ChromaDB)?**
-Zero API cost during development. The provider interfaces are designed so swapping to
-AWS Bedrock is a one-line config change — no code changes required.
+**Pluggable providers behind interfaces**
+`EmbeddingProvider` and `LLMProvider` are abstract base classes. Every
+component depends on the interface, not the implementation. Swapping
+HuggingFace → Bedrock Titan or Ollama → Bedrock Claude requires one new
+class and one environment variable change. Zero other code changes.
 
-**Why `src/` layout?**
-Prevents accidental imports of the un-installed package during testing. Modern Python
-packaging best practice.
+**Module-level factories for testability**
+`build_retriever()`, `build_generator()`, and `build_pipeline()` are defined
+at module level in `routes.py`. Any test can patch them in one line with
+`patch("eka.api.routes.build_retriever")` — no DI framework needed.
 
-**Why pin exact dependency versions?**
-LangChain and FastAPI have had breaking changes between minor versions. Pinning ensures
-a clean clone always works, on any machine, on any day.
+**Idempotent ingestion**
+LanceDB chunk IDs follow the format `{source}_{page}_{chunk_index}`.
+Calling `POST /ingest` twice on the same documents overwrites existing
+chunks rather than creating duplicates.
+
+**Separation of retrieval and faithfulness evaluation**
+Retrieval hit rate runs in ~1 second with no LLM. This means you can
+detect embedding/chunking regressions immediately without an LLM call.
+Faithfulness scoring is opt-in (`--with-llm`) for when you need to
+measure answer quality.
+
+**Why LanceDB instead of ChromaDB**
+ChromaDB's `chroma-hnswlib` dependency requires Microsoft C++ Build Tools
+to compile from source. Python 3.14 on Windows has no pre-built wheel.
+LanceDB ships pre-built wheels for Python 3.14 on Windows. Documented in
+[ADR-004](docs/adr/004-vector-store-lancedb.md).
+
+---
+
+## Milestone History
+
+| Milestone | Description | Status |
+|---|---|---|
+| M0 | Project scaffold, FastAPI health endpoint, tooling (uv/ruff/black/mypy/pre-commit) | ✅ |
+| M1 | Document ingestion: PDF + Markdown loader, RecursiveCharacterTextSplitter | ✅ |
+| M2 | Embedding + vector indexing: HuggingFace MiniLM-L6-v2, LanceDB upsert | ✅ |
+| M3 | Retrieval: cosine similarity search, `POST /query` returns ranked chunks | ✅ |
+| M4 | Generation + citations: Ollama Llama3.2, numbered prompt template, grounded answers | ✅ |
+| M5 | Evaluation: retrieval hit rate + faithfulness scoring, CLI eval runner | ✅ |
+| M6 | AWS Bedrock plug-in (Titan Embeddings + Claude) | 🔜 Optional |
+
+---
+
+## Further Reading
+
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — C4 diagrams, component reference, scaling notes
+- [docs/QUESTIONS_AND_ANSWERS.md](./docs/QUESTIONS_AND_ANSWERS.md) — Interview prep sheet
+- [docs/adr/](./docs/adr/) — Architecture Decision Records
+- [evaluation/test_qa_pairs.json](./evaluation/test_qa_pairs.json) — Ground-truth eval pairs
 
 ---
 
