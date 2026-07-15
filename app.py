@@ -25,6 +25,36 @@ st.set_page_config(
 
 BACKEND_URL = "http://localhost:8000"
 
+# ── Global CSS — force dark text inside light-background custom divs ───────────
+# Streamlit's dark mode makes all text white by default. Any inline HTML div
+# with a light background needs an explicit color override to stay readable.
+st.markdown(
+    """
+    <style>
+    .eka-answer {
+        background: #f0f4ff;
+        border-left: 4px solid #4A90D9;
+        padding: 16px 20px;
+        border-radius: 4px;
+        font-size: 1.05rem;
+        line-height: 1.7;
+        color: #1a1a1a !important;
+    }
+    .eka-chunk {
+        background: #fafafa;
+        border: 1px solid #dee2e6;
+        padding: 12px 16px;
+        border-radius: 4px;
+        font-size: 0.9rem;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        color: #1a1a1a !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 # ── Session state initialisation ───────────────────────────────────────────────
 # Initialise all keys upfront so they always exist regardless of rerun order.
 if "question" not in st.session_state:
@@ -230,18 +260,7 @@ if st.session_state["last_result"] is not None:
             st.warning(answer)
         else:
             st.markdown(
-                f"""
-                <div style="
-                    background:#f8f9fa;
-                    border-left:4px solid #4A90D9;
-                    padding:16px 20px;
-                    border-radius:4px;
-                    font-size:1.05rem;
-                    line-height:1.6;
-                ">
-                {answer}
-                </div>
-                """,
+                f'<div class="eka-answer">{answer}</div>',
                 unsafe_allow_html=True,
             )
 
@@ -273,17 +292,7 @@ if st.session_state["last_result"] is not None:
                 )
                 st.divider()
                 st.markdown(
-                    f"""
-                    <div style="
-                        background:#fff;
-                        border:1px solid #dee2e6;
-                        padding:12px 16px;
-                        border-radius:4px;
-                        font-size:0.9rem;
-                        line-height:1.5;
-                        white-space:pre-wrap;
-                    ">{content}</div>
-                    """,
+                    f'<div class="eka-chunk">{content}</div>',
                     unsafe_allow_html=True,
                 )
     else:
