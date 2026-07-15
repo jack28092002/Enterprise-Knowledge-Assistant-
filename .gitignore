@@ -52,8 +52,9 @@ dmypy.json
 .ruff_cache/
 
 # ─── Vector DB & model data ───────────────────────────────────────────────────
-data/vectordb/           # generated at runtime — not committed
-data/processed/          # intermediate cache — not committed
+# LanceDB index — generated at runtime from data/raw/, never commit
+data/vectordb/
+data/processed/
 
 # ─── IDEs ─────────────────────────────────────────────────────────────────────
 .vscode/
