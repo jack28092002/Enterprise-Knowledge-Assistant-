@@ -4,55 +4,139 @@
     "question": "What is the return window for standard customers?",
     "expected_answer": "30 days",
     "expected_source": "sample.md",
-    "notes": "Section 1 — standard return window is explicitly 30 days"
+    "notes": "sample.md Section 1 — standard return window is 30 days"
   },
   {
     "id": "qa-02",
     "question": "How long does it take to process a refund?",
     "expected_answer": "5 business days",
     "expected_source": "sample.md",
-    "notes": "Section 1 — refunds processed within 5 business days of receiving the item"
+    "notes": "sample.md Section 1 — refunds processed within 5 business days"
   },
   {
     "id": "qa-03",
     "question": "What is the return policy for enterprise license holders?",
     "expected_answer": "60 days",
     "expected_source": "sample.md",
-    "notes": "Section 1 — enterprise customers have an extended 60-day return window"
+    "notes": "sample.md Section 1 — enterprise customers have 60-day return window"
   },
   {
     "id": "qa-04",
     "question": "How many concurrent users does an enterprise license support by default?",
     "expected_answer": "500 concurrent users",
     "expected_source": "sample.md",
-    "notes": "Section 2 — each license supports up to 500 concurrent users by default"
+    "notes": "sample.md Section 2 — up to 500 concurrent users by default"
   },
   {
     "id": "qa-05",
     "question": "How long does a password reset link remain valid?",
     "expected_answer": "24 hours",
     "expected_source": "sample.md",
-    "notes": "Section 4 — reset links expire after 24 hours"
+    "notes": "sample.md Section 4 — reset links expire after 24 hours"
   },
   {
     "id": "qa-06",
-    "question": "What are the support hours for standard customers?",
+    "question": "What are the standard support hours?",
     "expected_answer": "Monday to Friday, 9am to 6pm GMT",
     "expected_source": "sample.md",
-    "notes": "Section 3 — standard support is Mon–Fri 9am–6pm GMT"
+    "notes": "sample.md Section 3 — standard support is Mon-Fri 9am-6pm GMT"
   },
   {
     "id": "qa-07",
     "question": "How long is customer data retained after account closure?",
     "expected_answer": "7 years",
     "expected_source": "sample.md",
-    "notes": "Section 5 — data retained for 7 years from account closure date"
+    "notes": "sample.md Section 5 — data retained for 7 years from account closure"
   },
   {
     "id": "qa-08",
     "question": "How long does it take to process a data deletion request?",
     "expected_answer": "30 days",
     "expected_source": "sample.md",
-    "notes": "Section 5 — deletion requests processed within 30 days and are irreversible"
+    "notes": "sample.md Section 5 — deletion requests processed within 30 days"
+  },
+  {
+    "id": "qa-09",
+    "question": "How many days of annual leave are full-time employees entitled to?",
+    "expected_answer": "25 days",
+    "expected_source": "hr_handbook.md",
+    "notes": "hr_handbook.md Section 2 — 25 days annual leave plus public holidays"
+  },
+  {
+    "id": "qa-10",
+    "question": "How many days in advance must I request leave for a single day off?",
+    "expected_answer": "5 working days",
+    "expected_source": "hr_handbook.md",
+    "notes": "hr_handbook.md Section 2 — 5 working days for 1-3 day requests"
+  },
+  {
+    "id": "qa-11",
+    "question": "How many days of unused annual leave can be carried over?",
+    "expected_answer": "5 days",
+    "expected_source": "hr_handbook.md",
+    "notes": "hr_handbook.md Section 2 — up to 5 days carry-over, must use by 31 March"
+  },
+  {
+    "id": "qa-12",
+    "question": "How often do employees receive a performance review?",
+    "expected_answer": "twice per year",
+    "expected_source": "hr_handbook.md",
+    "notes": "hr_handbook.md Section 3 — reviews in June and December"
+  },
+  {
+    "id": "qa-13",
+    "question": "What is the annual training budget per employee?",
+    "expected_answer": "1,500",
+    "expected_source": "hr_handbook.md",
+    "notes": "hr_handbook.md Section 4 — £1,500 annual training budget"
+  },
+  {
+    "id": "qa-14",
+    "question": "What is the minimum password length required?",
+    "expected_answer": "12 characters",
+    "expected_source": "it_security_policy.md",
+    "notes": "it_security_policy.md Section 1 — minimum 12 characters"
+  },
+  {
+    "id": "qa-15",
+    "question": "How often must employees change their password?",
+    "expected_answer": "90 days",
+    "expected_source": "it_security_policy.md",
+    "notes": "it_security_policy.md Section 1 — passwords must change every 90 days"
+  },
+  {
+    "id": "qa-16",
+    "question": "How quickly must a security incident be reported?",
+    "expected_answer": "1 hour",
+    "expected_source": "it_security_policy.md",
+    "notes": "it_security_policy.md Section 4 — report within 1 hour of discovery"
+  },
+  {
+    "id": "qa-17",
+    "question": "How long does the screen auto-lock after inactivity?",
+    "expected_answer": "5 minutes",
+    "expected_source": "it_security_policy.md",
+    "notes": "it_security_policy.md Section 2 — auto-lock after 5 minutes of inactivity"
+  },
+  {
+    "id": "qa-18",
+    "question": "What is the minimum RAM required to run the EKA platform?",
+    "expected_answer": "8 GB",
+    "expected_source": "product_manual.md",
+    "notes": "product_manual.md Section 1 — minimum 8 GB RAM, recommended 16 GB"
+  },
+  {
+    "id": "qa-19",
+    "question": "What is the maximum file size for document ingestion?",
+    "expected_answer": "50 MB",
+    "expected_source": "product_manual.md",
+    "notes": "product_manual.md Section 3 — maximum 50 MB per file"
+  },
+  {
+    "id": "qa-20",
+    "question": "How long does installation typically take?",
+    "expected_answer": "3 to 5 minutes",
+    "expected_source": "product_manual.md",
+    "notes": "product_manual.md Section 2 — 3-5 minutes on standard connection"
   }
 ]
