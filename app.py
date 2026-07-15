@@ -25,6 +25,17 @@ st.set_page_config(
 
 BACKEND_URL = "http://localhost:8000"
 
+# ── Session state initialisation ───────────────────────────────────────────────
+# Initialise all keys upfront so they always exist regardless of rerun order.
+if "question" not in st.session_state:
+    st.session_state["question"] = ""
+if "trigger_query" not in st.session_state:
+    st.session_state["trigger_query"] = False
+if "last_result" not in st.session_state:
+    st.session_state["last_result"] = None
+if "last_elapsed" not in st.session_state:
+    st.session_state["last_elapsed"] = 0.0
+
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -39,14 +50,12 @@ def check_backend() -> bool:
 
 
 def call_ingest() -> dict:
-    """Trigger POST /ingest and return the JSON response."""
     r = httpx.post(f"{BACKEND_URL}/ingest", timeout=300)
     r.raise_for_status()
     return r.json()
 
 
 def call_query(question: str) -> dict:
-    """Call POST /query and return the JSON response."""
     r = httpx.post(
         f"{BACKEND_URL}/query",
         json={"question": question},
@@ -57,7 +66,6 @@ def call_query(question: str) -> dict:
 
 
 def score_colour(score: float) -> str:
-    """Return a colour hex string based on relevance score."""
     if score >= 0.80:
         return "#2ecc71"  # green
     elif score >= 0.60:
@@ -66,46 +74,49 @@ def score_colour(score: float) -> str:
         return "#e74c3c"  # red
 
 
+def set_question_and_query(q: str) -> None:
+    """Set the question in session state and flag an immediate query run."""
+    st.session_state["question"] = q
+    st.session_state["trigger_query"] = True
+    # Clear previous result so the UI resets cleanly
+    st.session_state["last_result"] = None
+
+
 # ── Sidebar ────────────────────────────────────────────────────────────────────
 
 with st.sidebar:
     st.title("⚙️ Controls")
     st.divider()
 
-    # Backend status
     st.subheader("Backend Status")
     backend_ok = check_backend()
     if backend_ok:
         st.success("✅ API is running")
     else:
         st.error("❌ API is offline")
-        st.info("Start the backend first:\n\n" "```\nuv run uvicorn eka.api.main:app --reload\n```")
+        st.info("Start the backend:\n\n```\nuv run uvicorn eka.api.main:app --reload\n```")
 
     st.divider()
 
-    # Ingest section
     st.subheader("📥 Knowledge Base")
     st.caption(
-        "Ingest loads all PDF and Markdown files from `data/raw/`, "
-        "chunks them, embeds them, and stores them in LanceDB. "
-        "Run this once before asking questions."
+        "Ingest loads all files from `data/raw/`, chunks, embeds, "
+        "and stores them in LanceDB. Run once before asking questions."
     )
 
     if st.button("▶ Run Ingest", disabled=not backend_ok, use_container_width=True):
-        with st.spinner("Ingesting documents — this may take 30–60s on first run..."):
+        with st.spinner("Ingesting documents — may take 30–90s on first run..."):
             try:
                 result = call_ingest()
                 st.success(
-                    f"✅ Done! {result['documents_processed']} document(s), "
+                    f"✅ Done!  {result['documents_processed']} doc(s), "
                     f"{result['chunks_created']} chunks stored."
                 )
-                st.session_state["ingested"] = True
             except Exception as exc:
                 st.error(f"Ingest failed: {exc}")
 
     st.divider()
 
-    # Settings info
     st.subheader("ℹ️ Config")
     st.caption("Edit `.env` to change these defaults.")
     st.code(
@@ -117,7 +128,7 @@ with st.sidebar:
     )
 
     st.divider()
-    st.caption("Enterprise Knowledge Assistant · M4–M5 RAG Pipeline")
+    st.caption("Enterprise Knowledge Assistant · RAG Pipeline")
 
 
 # ── Main area ──────────────────────────────────────────────────────────────────
@@ -125,7 +136,7 @@ with st.sidebar:
 st.title("📚 Enterprise Knowledge Assistant")
 st.caption(
     "Ask natural-language questions about your internal documents. "
-    "Every answer is grounded in retrieved source chunks — no hallucination of private data."
+    "Every answer is grounded in retrieved source chunks — no hallucination."
 )
 
 st.divider()
@@ -142,63 +153,80 @@ SUGGESTED = [
 ]
 
 st.subheader("💬 Ask a Question")
+st.caption("Click a suggestion to ask immediately, or type your own question below:")
 
-# Show suggestion chips
-st.caption("Quick start — click a suggestion or type your own:")
 cols = st.columns(3)
 for i, suggestion in enumerate(SUGGESTED):
-    if cols[i % 3].button(
-        suggestion[:55] + ("…" if len(suggestion) > 55 else ""),
-        key=f"sugg_{i}",
-        use_container_width=True,
-    ):
-        st.session_state["prefill"] = suggestion
+    label = suggestion[:55] + ("…" if len(suggestion) > 55 else "")
+    if cols[i % 3].button(label, key=f"sugg_{i}", use_container_width=True):
+        # Clicking a chip sets the question AND immediately triggers the query.
+        set_question_and_query(suggestion)
+        st.rerun()
 
-# Question input
-prefill = st.session_state.pop("prefill", "")
-question = st.text_input(
+# ── Question text input ────────────────────────────────────────────────────────
+# `key="question"` binds the widget directly to session state —
+# its value persists across reruns without manual pop/push.
+
+st.text_input(
     label="Your question",
-    value=prefill,
+    key="question",
     placeholder="e.g. What is the enterprise refund policy?",
     label_visibility="collapsed",
 )
 
 ask_clicked = st.button(
     "🔍 Ask",
-    disabled=not backend_ok or not question.strip(),
+    disabled=not backend_ok or not st.session_state["question"].strip(),
     type="primary",
-    use_container_width=False,
 )
 
-# ── Answer display ─────────────────────────────────────────────────────────────
+if ask_clicked:
+    st.session_state["trigger_query"] = True
+    st.session_state["last_result"] = None
 
-if ask_clicked and question.strip():
+# ── Execute query if triggered ─────────────────────────────────────────────────
+# This block runs both when the Ask button is clicked AND when a chip is clicked,
+# because both paths set trigger_query=True and call st.rerun().
+
+if st.session_state["trigger_query"] and st.session_state["question"].strip():
+    st.session_state["trigger_query"] = False  # reset flag immediately
+
     with st.spinner("Retrieving relevant chunks and generating answer..."):
         t0 = time.time()
         try:
-            data = call_query(question.strip())
-            elapsed = time.time() - t0
+            data = call_query(st.session_state["question"].strip())
+            st.session_state["last_result"] = data
+            st.session_state["last_elapsed"] = round(time.time() - t0, 1)
         except httpx.HTTPStatusError as exc:
             st.error(f"API error {exc.response.status_code}: {exc.response.text}")
             st.stop()
         except httpx.ConnectError:
             st.error(
                 "Cannot reach the backend. "
-                "Make sure `uv run uvicorn eka.api.main:app --reload` is running."
+                "Is `uv run uvicorn eka.api.main:app --reload` running?"
             )
             st.stop()
+        except Exception as exc:
+            st.error(f"Unexpected error: {exc}")
+            st.stop()
 
-    st.divider()
+# ── Display result ─────────────────────────────────────────────────────────────
+# Stored in session state so it survives across reruns (e.g. sidebar interactions).
 
-    # Answer card
+if st.session_state["last_result"] is not None:
+    data = st.session_state["last_result"]
+    elapsed = st.session_state["last_elapsed"]
+
     answer = data.get("answer", "")
     sources = data.get("sources", [])
+
+    st.divider()
 
     col_answer, col_meta = st.columns([3, 1])
 
     with col_answer:
         st.subheader("🤖 Answer")
-        if "No relevant documents" in answer or "Coming in M4" in answer:
+        if "No relevant documents" in answer:
             st.warning(answer)
         else:
             st.markdown(
@@ -219,20 +247,15 @@ if ask_clicked and question.strip():
 
     with col_meta:
         st.subheader("📊 Metrics")
-        st.metric("Response time", f"{elapsed:.1f}s")
+        st.metric("Response time", f"{elapsed}s")
         st.metric("Sources retrieved", len(sources))
         if sources:
-            top_score = sources[0]["relevance_score"]
-            st.metric("Top relevance", f"{top_score:.1%}")
+            st.metric("Top relevance", f"{sources[0]['relevance_score']:.1%}")
 
-    # Sources
     if sources:
         st.divider()
         st.subheader("📎 Source Citations")
-        st.caption(
-            "The answer was generated using these document chunks. "
-            "Click to expand and read the source text."
-        )
+        st.caption("Click a source to expand and read the exact chunk the answer was drawn from.")
 
         for i, src in enumerate(sources, start=1):
             score = src["relevance_score"]
@@ -242,53 +265,46 @@ if ask_clicked and question.strip():
             chunk_idx = src.get("chunk_index", 0)
             content = src.get("content", "")
 
-            header = (
-                f"[{i}] **{filename}** · Page {page} · Chunk {chunk_idx} · "
-                f"<span style='color:{colour};font-weight:bold'>{score:.1%} relevance</span>"
-            )
-
-            with st.expander(f"[{i}] {filename}  —  {score:.1%} relevance", expanded=(i == 1)):
-                st.markdown(header, unsafe_allow_html=True)
+            with st.expander(f"[{i}]  {filename}  —  {score:.1%} relevance", expanded=(i == 1)):
+                st.markdown(
+                    f"**{filename}** · Page {page} · Chunk {chunk_idx} · "
+                    f"<span style='color:{colour};font-weight:bold'>{score:.1%} relevance</span>",
+                    unsafe_allow_html=True,
+                )
                 st.divider()
                 st.markdown(
                     f"""
                     <div style="
-                        background:#ffffff;
+                        background:#fff;
                         border:1px solid #dee2e6;
                         padding:12px 16px;
                         border-radius:4px;
                         font-size:0.9rem;
                         line-height:1.5;
                         white-space:pre-wrap;
-                    ">
-                    {content}
-                    </div>
+                    ">{content}</div>
                     """,
                     unsafe_allow_html=True,
                 )
     else:
         st.info(
             "No source chunks were retrieved. "
-            "Make sure you have run Ingest in the sidebar first."
+            "Run **▶ Run Ingest** in the sidebar first, then try again."
         )
 
-# ── Empty state ────────────────────────────────────────────────────────────────
+# ── Empty state (nothing asked yet) ───────────────────────────────────────────
 
-elif not ask_clicked:
+elif not st.session_state["question"]:
     st.markdown(
         """
-        <div style="
-            text-align:center;
-            padding:60px 20px;
-            color:#6c757d;
-        ">
+        <div style="text-align:center;padding:60px 20px;color:#6c757d;">
             <div style="font-size:3rem">📄</div>
             <div style="font-size:1.1rem;margin-top:12px;">
-                Type a question above or click a suggestion to get started.
+                Click a suggestion above or type your own question to get started.
             </div>
             <div style="font-size:0.9rem;margin-top:8px;">
-                If this is your first time, click <strong>▶ Run Ingest</strong>
-                in the sidebar to load the documents first.
+                First time? Click <strong>▶ Run Ingest</strong> in the sidebar
+                to load the documents.
             </div>
         </div>
         """,

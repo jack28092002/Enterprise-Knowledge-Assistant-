@@ -68,20 +68,26 @@ You need **three terminal windows** open side by side:
 
 ---
 
-### STEP 1 — Start Ollama
+### STEP 1 — Verify Ollama Is Running
 
-In **Terminal 1**, run:
+Ollama installs itself as a Windows background service and starts automatically
+on boot. Check it is running with:
+
+```
+ollama list
+```
+
+You should see `llama3.2:3b` in the list. If you do, **skip to Step 2** —
+Ollama is already ready.
+
+If the list is empty or the command fails, start Ollama manually in **Terminal 1**:
 
 ```
 ollama serve
 ```
 
-Expected output:
-```
-Listening on 127.0.0.1:11434
-```
-
-Leave this running. Do not close it.
+If you see `bind: Only one usage of each socket address`, that is fine —
+it means Ollama is already running. Close Terminal 1 and move on.
 
 > **What to say:** "Ollama is the local LLM runtime. It serves llama3.2:3b
 > on my machine for free, with no API key. The interface is OpenAI-compatible
@@ -321,7 +327,7 @@ re-ingest unless you add new documents.
 ## Quick Reference — All Commands
 
 ```bash
-# Terminal 1 — Ollama
+# Terminal 1 — Ollama (skip if already running — check with: ollama list)
 ollama serve
 
 # Terminal 2 — FastAPI backend
